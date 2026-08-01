@@ -4770,6 +4770,22 @@ export class AppState {
     if (this.isMeetingActive) {
       throw new Error('Audio test is unavailable while a meeting is active. End the meeting first, then test your microphone.');
     }
+    // endMeeting() flips isMeetingActive to false SYNCHRONOUSLY but defers the
+    // dying capture's native destroy()/stop() to `_pendingTeardown` (see
+    // endMeeting()'s "CAPTURE TEARDOWN" section). Without this await, a Test
+    // click immediately after Stop/Cancel races a brand-new native
+    // MicrophoneCapture open against the still-releasing old one on the same
+    // device — on Windows this doesn't "silently degrade" as the comment
+    // above assumes, it crashes the native module (cpal exclusive-open
+    // collides mid-teardown). startMeeting() already awaits this same
+    // promise before reconstructing captures; mirror that here.
+    if (this._pendingTeardown) {
+      try {
+        await this._pendingTeardown;
+      } catch {
+        // teardown already logs; safe to swallow here
+      }
+    }
     this._audioTestStarting = true;
     try {
       await this._startAudioTestImpl(deviceId);
